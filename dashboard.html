@@ -376,6 +376,9 @@
     const SUPABASE_URL = 'https://aubwiksmxqqwjbhabgop.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_t2uVkTTlpH7yDpjZzmpM1w__hRudXgl';
 
+    // သင့် Google Apps Script Web App (/exec) URL ကို အောက်တွင် ထည့်ပါ
+    const GOOGLE_SHEET_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbyjhAfNMMfwpTUgt6N_yGu4vENgC0YGMfeQHamCdv8MnrKvch4KtLmthuaAbzwjRtDR/exec';
+
     const userMetaEl = document.getElementById('user-meta');
     const productsBody = document.getElementById('products-body');
     const salesBody = document.getElementById('sales-body');
@@ -431,6 +434,30 @@
           minute: '2-digit',
           second: '2-digit'
         });
+      }
+
+      async function syncToGoogleSheet(payload) {
+        if (!GOOGLE_SHEET_WEBAPP_URL || GOOGLE_SHEET_WEBAPP_URL.includes('PASTE_YOUR')) {
+          return 'no-url';
+        }
+        try {
+          await fetch(https://script.google.com/macros/s/AKfycbyjhAfNMMfwpTUgt6N_yGu4vENgC0YGMfeQHamCdv8MnrKvch4KtLmthuaAbzwjRtDR/exec, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+          });
+          return 'ok';
+        } catch (err) {
+          console.error('Google Sheet sync error:', err);
+          return 'error';
+        }
+      }
+
+      function formatSheetSuffix(syncResult) {
+        if (syncResult === 'ok') return ' (Google Sheet သို့ပါ ပို့ပြီး)';
+        if (syncResult === 'error') return ' (Sheet Sync error)';
+        return '';
       }
 
       function populateSellDropdown() {
@@ -582,6 +609,7 @@
         const targetProduct = allProducts.find((item) => String(item.id) === String(productId));
         const currentQty = targetProduct ? getStockQty(targetProduct) : 0;
         const newQty = currentQty + addQty;
+        const nowIso = new Date().toISOString();
 
         btnEl.disabled = true;
         stockStatus.style.color = '#334155';
@@ -600,13 +628,30 @@
           return;
         }
 
+        const syncResult = await syncToGoogleSheet({
+          action: 'FILL',
+          time: nowIso,
+          product_id: productId,
+          product_name: targetProduct?.name ?? '',
+          sku: targetProduct?.sku ?? targetProduct?.product_code ?? '',
+          qty_change: addQty,
+          prev_qty: currentQty,
+          new_qty: newQty,
+          unit_price: Number(targetProduct?.price ?? 0),
+          total_amount: Number(targetProduct?.price ?? 0) * addQty,
+          by_email: currentUser?.email ?? ''
+        });
+
         stockStatus.style.color = '#16a34a';
-        stockStatus.textContent = `"${targetProduct?.name ?? productId}" Stock ကို ${currentQty} မှ ${newQty} သို့ ပြောင်းပြီးပါပြီ။`;
+        stockStatus.textContent = `"${targetProduct?.name ?? productId}" Stock ကို ${currentQty} မှ ${newQty} သို့ ပြောင်းပြီးပါပြီ။${formatSheetSuffix(syncResult)}`;
         await loadProducts();
       }
 
       async function handleSaveEdit(productId) {
         if (currentRole !== 'owner') return;
+
+        const targetProduct = allProducts.find((item) => String(item.id) === String(productId));
+        const prevQty = targetProduct ? getStockQty(targetProduct) : 0;
 
         const nameVal = document.getElementById('edit-name')?.value.trim();
         const skuVal = document.getElementById('edit-sku')?.value.trim() || null;
@@ -619,6 +664,7 @@
           return;
         }
 
+        const nowIso = new Date().toISOString();
         stockStatus.style.color = '#334155';
         stockStatus.textContent = 'ပြင်ဆင်ချက်များ သိမ်းနေပါသည်...';
 
@@ -638,9 +684,23 @@
           return;
         }
 
+        const syncResult = await syncToGoogleSheet({
+          action: 'EDIT',
+          time: nowIso,
+          product_id: productId,
+          product_name: nameVal,
+          sku: skuVal ?? '',
+          qty_change: qtyVal - prevQty,
+          prev_qty: prevQty,
+          new_qty: qtyVal,
+          unit_price: priceVal,
+          total_amount: priceVal * qtyVal,
+          by_email: currentUser?.email ?? ''
+        });
+
         editingProductId = null;
         stockStatus.style.color = '#16a34a';
-        stockStatus.textContent = `"${nameVal}" ကို အောင်မြင်စွာ ပြင်ဆင်ပြီးပါပြီ။`;
+        stockStatus.textContent = `"${nameVal}" ကို အောင်မြင်စွာ ပြင်ဆင်ပြီးပါပြီ။${formatSheetSuffix(syncResult)}`;
         await loadProducts();
       }
 
@@ -722,8 +782,9 @@
           const codeValue = sku || `PROD-${Date.now()}`;
           const price = Number(document.getElementById('prod-price').value);
           const stockQty = parseInt(document.getElementById('prod-qty').value, 10);
+          const nowIso = new Date().toISOString();
 
-          const { error: insertError } = await supabaseClient
+          const { data: insertedRows, error: insertError } = await supabaseClient
             .from('products')
             .insert([{
               name,
@@ -731,7 +792,8 @@
               product_code: codeValue,
               price,
               stock_qty: stockQty
-            }]);
+            }])
+            .select();
 
           addBtn.disabled = false;
 
@@ -741,8 +803,23 @@
             return;
           }
 
+          const createdId = insertedRows?.[0]?.id ?? '';
+          const syncResult = await syncToGoogleSheet({
+            action: 'ADD',
+            time: nowIso,
+            product_id: createdId,
+            product_name: name,
+            sku: sku ?? '',
+            qty_change: stockQty,
+            prev_qty: 0,
+            new_qty: stockQty,
+            unit_price: price,
+            total_amount: price * stockQty,
+            by_email: currentUser?.email ?? ''
+          });
+
           addStatus.style.color = '#16a34a';
-          addStatus.textContent = `"${name}" ကို အောင်မြင်စွာ ထည့်ပြီးပါပြီ။`;
+          addStatus.textContent = `"${name}" ကို အောင်မြင်စွာ ထည့်ပြီးပါပြီ။${formatSheetSuffix(syncResult)}`;
           addForm.reset();
           await loadProducts();
         });
@@ -814,8 +891,22 @@
             return;
           }
 
+          const syncResult = await syncToGoogleSheet({
+            action: 'SELL',
+            time: soldAtIso,
+            product_id: productId,
+            product_name: targetProduct.name,
+            sku: targetProduct.sku ?? targetProduct.product_code ?? '',
+            qty_change: -sellQty,
+            prev_qty: currentQty,
+            new_qty: newQty,
+            unit_price: unitPrice,
+            total_amount: totalAmount,
+            by_email: currentUser.email
+          });
+
           sellStatus.style.color = '#16a34a';
-          sellStatus.textContent = `"${targetProduct.name}" (${sellQty}) ရောင်းပြီးပါပြီ။ လက်ကျန်: ${currentQty} -> ${newQty} (${formatDateTime(soldAtIso)})`;
+          sellStatus.textContent = `"${targetProduct.name}" (${sellQty}) ရောင်းပြီးပါပြီ။ လက်ကျန်: ${currentQty} -> ${newQty} (${formatDateTime(soldAtIso)})${formatSheetSuffix(syncResult)}`;
           sellForm.reset();
           await Promise.all([loadProducts(), loadSales()]);
         });
