@@ -437,22 +437,22 @@
       }
 
       async function syncToGoogleSheet(payload) {
-        if (!GOOGLE_SHEET_WEBAPP_URL || GOOGLE_SHEET_WEBAPP_URL.includes('PASTE_YOUR')) {
-          return 'no-url';
-        }
-        try {
-          await fetch(https://script.google.com/macros/s/AKfycbyjhAfNMMfwpTUgt6N_yGu4vENgC0YGMfeQHamCdv8MnrKvch4KtLmthuaAbzwjRtDR/exec, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload)
-          });
-          return 'ok';
-        } catch (err) {
-          console.error('Google Sheet sync error:', err);
-          return 'error';
-        }
-      }
+  if (!GOOGLE_SHEET_WEBAPP_URL || GOOGLE_SHEET_WEBAPP_URL.includes('PASTE_YOUR')) {
+    return 'no-url';
+  }
+  try {
+    await fetch(GOOGLE_SHEET_WEBAPP_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    return 'ok';
+  } catch (err) {
+    console.error('Google Sheet sync error:', err);
+    return 'error';
+  }
+}
 
       function formatSheetSuffix(syncResult) {
         if (syncResult === 'ok') return ' (Google Sheet သို့ပါ ပို့ပြီး)';
