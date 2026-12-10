@@ -65,6 +65,31 @@
     .status { font-size: 13px; margin-top: 8px; min-height: 18px; }
     .ok { color: #15803d; font-weight: 600; }
     .err { color: #b91c1c; font-weight: 600; }
+
+
+    /* Edit Full Row Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 20px;
+      width: 100%;
+      max-width: 480px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+    }
+    .modal-box h3 { margin: 0 0 14px; font-size: 17px; }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
   </style>
 </head>
 <body>
@@ -76,6 +101,7 @@
       <button id="logout-btn" class="btn btn-danger" type="button">Logout</button>
     </div>
   </header>
+
 
   <main class="container">
     <div class="grid-2">
@@ -114,6 +140,7 @@
         </form>
       </section>
 
+
       <!-- Record Sale -->
       <section class="card">
         <h2>အရောင်းမှတ်တမ်းတင်ရန် (Sell)</h2>
@@ -135,6 +162,7 @@
         </form>
       </section>
     </div>
+
 
     <!-- Inventory Table -->
     <section class="card">
@@ -164,6 +192,7 @@
       </div>
     </section>
 
+
     <!-- Sales Table -->
     <section class="card">
       <h2>နောက်ဆုံး အရောင်းစာရင်း (Recent Sales)</h2>
@@ -187,11 +216,55 @@
     </section>
   </main>
 
+
+  <!-- Edit Full Row Modal -->
+  <div id="edit-modal" class="modal-backdrop" aria-hidden="true">
+    <div class="modal-box">
+      <h3>ပစ္စည်းအချက်အလက် ပြင်ဆင်ရန်</h3>
+      <form id="edit-product-form">
+        <input type="hidden" id="edit-id" />
+        <div class="field">
+          <label for="edit-sku">SKU / ကုဒ်</label>
+          <input id="edit-sku" required />
+        </div>
+        <div class="field">
+          <label for="edit-name">ပစ္စည်းအမည်</label>
+          <input id="edit-name" required />
+        </div>
+        <div class="field">
+          <label for="edit-category">အမျိုးအစား</label>
+          <input id="edit-category" />
+        </div>
+        <div class="grid-2" style="gap: 10px;">
+          <div class="field">
+            <label for="edit-cost-price">ဝယ်ဈေး</label>
+            <input id="edit-cost-price" type="number" step="0.01" min="0" required />
+          </div>
+          <div class="field">
+            <label for="edit-sell-price">ရောင်းဈေး</label>
+            <input id="edit-sell-price" type="number" step="0.01" min="0" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="edit-stock-qty">လက်ကျန်အရေအတွက် (Stock Qty)</label>
+          <input id="edit-stock-qty" type="number" min="0" required />
+        </div>
+        <div id="edit-status" class="status"></div>
+        <div class="modal-actions">
+          <button type="button" id="cancel-edit-btn" class="btn btn-light">Cancel</button>
+          <button type="submit" id="save-edit-btn" class="btn btn-green">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script>
     const SUPABASE_URL = 'https://aubwiksmxqqwjbhabgop.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_t2uVkTTlpH7yDpjZzmpM1w__hRudXgl';
     const GOOGLE_SHEET_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbyjhAfNMMfwpTUgt6N_yGu4vENgC0YGMfeQHamCdv8MnrKvch4KtLmthuaAbzwjRtDR/exec';
+
 
     const userMetaEl = document.getElementById('user-meta');
     const productsBody = document.getElementById('products-body');
@@ -209,10 +282,19 @@
     const clearSearchBtn = document.getElementById('clear-search-btn');
     const stockStatus = document.getElementById('stock-status');
 
+
+    const editModal = document.getElementById('edit-modal');
+    const editForm = document.getElementById('edit-product-form');
+    const cancelEditBtn = document.getElementById('cancel-edit-btn');
+    const saveEditBtn = document.getElementById('save-edit-btn');
+    const editStatus = document.getElementById('edit-status');
+
+
     let sb = null;
     let currentUser = null;
     let currentRole = 'staff';
     let allProducts = [];
+
 
     async function sendToGoogleSheet(payload) {
       if (!GOOGLE_SHEET_WEBAPP_URL || GOOGLE_SHEET_WEBAPP_URL.includes('PASTE_')) return;
@@ -227,6 +309,7 @@
         console.warn('Sheet sync warning:', e);
       }
     }
+
 
     function renderProducts(list) {
       if (!list.length) {
@@ -250,6 +333,7 @@
       `).join('');
     }
 
+
     function renderSellOptions(list) {
       const available = list.filter(p => Number(p.stock_qty) > 0);
       if (!available.length) {
@@ -257,9 +341,10 @@
         return;
       }
       sellSelect.innerHTML = available.map(p =>
-        `<option value="${p.id}">${escapeHtml(p.sku)} - ${escapeHtml(p.name)} (ကျန်: ${p.stock_qty})</option>`
+        <option value="${p.id}">${escapeHtml(p.sku)} - ${escapeHtml(p.name)} (ကျန်: ${p.stock_qty})</option>
       ).join('');
     }
+
 
     function renderSales(list) {
       if (!list.length) {
@@ -278,6 +363,7 @@
       `).join('');
     }
 
+
     function escapeHtml(str) {
       return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -286,12 +372,14 @@
         .replace(/"/g, '&quot;');
     }
 
+
     async function loadDashboardData() {
       stockStatus.textContent = 'Syncing...';
       const [{ data: prods, error: pErr }, { data: salesRows, error: sErr }] = await Promise.all([
         sb.from('products').select('*').order('sku', { ascending: true }),
         sb.from('sales').select('*').order('created_at', { ascending: false }).limit(30)
       ]);
+
 
       if (pErr) {
         stockStatus.innerHTML = '<span class="err">Products Error: ' + escapeHtml(pErr.message) + '</span>';
@@ -303,10 +391,12 @@
         stockStatus.innerHTML = '<span class="ok">Loaded (' + allProducts.length + ' items)</span>';
       }
 
+
       if (!sErr) {
         renderSales(salesRows || []);
       }
     }
+
 
     function filterAndRender() {
       const q = searchInput.value.trim().toLowerCase();
@@ -322,11 +412,13 @@
       renderProducts(filtered);
     }
 
-    async function openEditStock(productId) {
+
+    function openEditStock(productId) {
       if (currentRole.toLowerCase() !== 'owner') {
-        alert('Owner သာ လက်ကျန်ကို တိုက်ရိုက် Edit ပြင်ဆင်နိုင်ပါသည်။');
+        alert('Owner သာ Row တစ်ခုလုံးကို Edit ပြင်ဆင်နိုင်ပါသည်။');
         return;
       }
+
 
       const item = allProducts.find(p => String(p.id) === String(productId));
       if (!item) {
@@ -334,56 +426,123 @@
         return;
       }
 
-      const inputQty = prompt(
-        `"${item.sku} - ${item.name}" လက်ကျန်အရေအတွက် အသစ်ထည့်ပါ (လက်ရှိ: ${item.stock_qty}):`,
-        item.stock_qty ?? 0
-      );
-      if (inputQty === null) return;
 
-      const newQty = parseInt(inputQty, 10);
-      if (Number.isNaN(newQty) || newQty < 0) {
-        alert('0 သို့မဟုတ် 0 ထက်ကြီးသော ဂဏန်း မှန်ကန်စွာ ထည့်ပါ။');
+      document.getElementById('edit-id').value = item.id;
+      document.getElementById('edit-sku').value = item.sku || '';
+      document.getElementById('edit-name').value = item.name || '';
+      document.getElementById('edit-category').value = item.category || 'General';
+      document.getElementById('edit-cost-price').value = Number(item.cost_price ?? 0);
+      document.getElementById('edit-sell-price').value = Number(item.sell_price ?? 0);
+      document.getElementById('edit-stock-qty').value = Number(item.stock_qty ?? 0);
+      editStatus.textContent = '';
+
+
+      editModal.classList.add('open');
+      editModal.setAttribute('aria-hidden', 'false');
+    }
+
+
+    function closeEditModal() {
+      editModal.classList.remove('open');
+      editModal.setAttribute('aria-hidden', 'true');
+      editStatus.textContent = '';
+    }
+
+
+    cancelEditBtn.addEventListener('click', closeEditModal);
+    editModal.addEventListener('click', (e) => {
+      if (e.target === editModal) closeEditModal();
+    });
+
+
+    editForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      saveEditBtn.disabled = true;
+      editStatus.textContent = 'Saving...';
+
+
+      const id = document.getElementById('edit-id').value;
+      const item = allProducts.find(p => String(p.id) === String(id));
+      if (!item) {
+        editStatus.innerHTML = '<span class="err">ပစ္စည်းရှာမတွေ့ပါ။</span>';
+        saveEditBtn.disabled = false;
         return;
       }
 
+
+      const nextSku = document.getElementById('edit-sku').value.trim();
+      const nextName = document.getElementById('edit-name').value.trim();
+      const nextCategory = document.getElementById('edit-category').value.trim() || 'General';
+      const nextCostPrice = Number(document.getElementById('edit-cost-price').value || 0);
+      const nextSellPrice = Number(document.getElementById('edit-sell-price').value || 0);
+      const nextStockQty = parseInt(document.getElementById('edit-stock-qty').value || '0', 10);
+
+
+      if (!nextSku || !nextName || Number.isNaN(nextStockQty) || nextStockQty < 0) {
+        editStatus.innerHTML = '<span class="err">SKU၊ ပစ္စည်းအမည် နှင့် လက်ကျန်ဂဏန်းကို မှန်ကန်စွာ ထည့်ပါ။</span>';
+        saveEditBtn.disabled = false;
+        return;
+      }
+
+
       const oldQty = Number(item.stock_qty || 0);
-      const diff = newQty - oldQty;
+      const diff = nextStockQty - oldQty;
+
 
       const { error: updErr } = await sb
         .from('products')
-        .update({ stock_qty: newQty, updated_at: new Date().toISOString() })
+        .update({
+          sku: nextSku,
+          product_code: nextSku,
+          name: nextName,
+          category: nextCategory,
+          cost_price: nextCostPrice,
+          sell_price: nextSellPrice,
+          stock_qty: nextStockQty,
+          updated_at: new Date().toISOString()
+        })
         .eq('id', item.id);
 
+
       if (updErr) {
-        alert('Stock Update Error: ' + updErr.message);
+        editStatus.innerHTML = '<span class="err">Update Error: ' + escapeHtml(updErr.message) + '</span>';
+        saveEditBtn.disabled = false;
         return;
       }
+
 
       if (diff !== 0 && currentUser) {
         await sb.from('stock_movements').insert({
           product_id: item.id,
-          sku: item.sku,
-          product_name: item.name,
+          sku: nextSku,
+          product_name: nextName,
           movement_type: 'ADJUST',
           qty_change: diff,
-          note: `Owner edit (${oldQty} -> ${newQty})`,
+          note: Owner full edit (${oldQty} -> ${nextStockQty}),
           created_by: currentUser.id,
           created_by_email: currentUser.email
         });
       }
+
 
       await loadDashboardData();
       await sendToGoogleSheet({
         action: 'SYNC_INVENTORY',
         items: allProducts
       });
-      alert('လက်ကျန်အရေအတွက် ပြင်ဆင်ပြီးပါပြီ။');
-    }
+
+
+      saveEditBtn.disabled = false;
+      closeEditModal();
+      stockStatus.innerHTML = '<span class="ok">Row updated & synced.</span>';
+    });
+
 
     addForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       addBtn.disabled = true;
       addStatus.textContent = 'Saving...';
+
 
       const sku = document.getElementById('sku').value.trim();
       const name = document.getElementById('prod-name').value.trim();
@@ -392,14 +551,18 @@
       const sellPrice = Number(document.getElementById('sell-price').value || 0);
       const addQty = parseInt(document.getElementById('add-qty').value || '0', 10);
 
+
       const existing = allProducts.find(p => p.sku.toLowerCase() === sku.toLowerCase());
       let prodRecord = null;
+
 
       if (existing) {
         const nextQty = Number(existing.stock_qty) + addQty;
         const { data, error } = await sb
           .from('products')
           .update({
+            sku,
+            product_code: sku,
             name,
             category,
             cost_price: costPrice,
@@ -410,6 +573,7 @@
           .eq('id', existing.id)
           .select()
           .single();
+
 
         if (error) {
           addStatus.innerHTML = '<span class="err">Error: ' + escapeHtml(error.message) + '</span>';
@@ -422,6 +586,7 @@
           .from('products')
           .insert({
             sku,
+            product_code: sku,
             name,
             category,
             cost_price: costPrice,
@@ -431,6 +596,7 @@
           .select()
           .single();
 
+
         if (error) {
           addStatus.innerHTML = '<span class="err">Error: ' + escapeHtml(error.message) + '</span>';
           addBtn.disabled = false;
@@ -438,6 +604,7 @@
         }
         prodRecord = data;
       }
+
 
       await sb.from('stock_movements').insert({
         product_id: prodRecord.id,
@@ -449,6 +616,7 @@
         created_by: currentUser.id,
         created_by_email: currentUser.email
       });
+
 
       await sendToGoogleSheet({
         action: 'RESTOCK',
@@ -466,6 +634,7 @@
         note: existing ? 'Restock' : 'New Product'
       });
 
+
       addStatus.innerHTML = '<span class="ok">Saved & synced to Sheet.</span>';
       addForm.reset();
       document.getElementById('category').value = 'General';
@@ -476,15 +645,18 @@
       await loadDashboardData();
     });
 
+
     sellForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       sellBtn.disabled = true;
       sellStatus.textContent = 'Processing sale...';
 
+
       const productId = sellSelect.value;
       const sellQty = parseInt(document.getElementById('sell-qty').value || '0', 10);
       const customerName = document.getElementById('customer-name').value.trim();
       const prod = allProducts.find(p => p.id === productId);
+
 
       if (!prod || sellQty <= 0) {
         sellStatus.innerHTML = '<span class="err">ပစ္စည်း သို့မဟုတ် အရေအတွက် မမှန်ကန်ပါ။</span>';
@@ -492,25 +664,30 @@
         return;
       }
 
+
       if (sellQty > Number(prod.stock_qty)) {
         sellStatus.innerHTML = '<span class="err">လက်ကျန် မလုံလောက်ပါ (လက်ကျန်: ' + prod.stock_qty + ')။</span>';
         sellBtn.disabled = false;
         return;
       }
 
+
       const nextQty = Number(prod.stock_qty) - sellQty;
       const totalAmount = Number(prod.sell_price) * sellQty;
+
 
       const { error: updErr } = await sb
         .from('products')
         .update({ stock_qty: nextQty, updated_at: new Date().toISOString() })
         .eq('id', prod.id);
 
+
       if (updErr) {
         sellStatus.innerHTML = '<span class="err">Stock Update Error: ' + escapeHtml(updErr.message) + '</span>';
         sellBtn.disabled = false;
         return;
       }
+
 
       const { error: saleErr } = await sb.from('sales').insert({
         product_id: prod.id,
@@ -524,11 +701,13 @@
         sold_by_email: currentUser.email
       });
 
+
       if (saleErr) {
         sellStatus.innerHTML = '<span class="err">Sale Error: ' + escapeHtml(saleErr.message) + '</span>';
         sellBtn.disabled = false;
         return;
       }
+
 
       await sb.from('stock_movements').insert({
         product_id: prod.id,
@@ -540,6 +719,7 @@
         created_by: currentUser.id,
         created_by_email: currentUser.email
       });
+
 
       await sendToGoogleSheet({
         action: 'SALE',
@@ -556,12 +736,14 @@
         note: 'POS Sale'
       });
 
+
       sellStatus.innerHTML = '<span class="ok">Sale recorded & synced.</span>';
       document.getElementById('sell-qty').value = '1';
       document.getElementById('customer-name').value = '';
       sellBtn.disabled = false;
       await loadDashboardData();
     });
+
 
     syncSheetBtn.addEventListener('click', async () => {
       syncSheetBtn.disabled = true;
@@ -575,16 +757,19 @@
       stockStatus.innerHTML = '<span class="ok">Full inventory synced to Google Sheet.</span>';
     });
 
+
     logoutBtn.addEventListener('click', async () => {
       if (sb) await sb.auth.signOut();
       window.location.replace('./index.html');
     });
+
 
     searchInput.addEventListener('input', filterAndRender);
     clearSearchBtn.addEventListener('click', () => {
       searchInput.value = '';
       filterAndRender();
     });
+
 
     (async () => {
       if (!window.supabase || typeof window.supabase.createClient !== 'function') {
@@ -598,6 +783,7 @@
         return;
       }
 
+
       currentUser = session.user;
       const { data: prof } = await sb
         .from('profiles')
@@ -605,8 +791,9 @@
         .eq('id', currentUser.id)
         .single();
 
+
       currentRole = prof?.role || 'staff';
-      userMetaEl.innerHTML = `${escapeHtml(currentUser.email)} <span class="badge">${escapeHtml(currentRole.toUpperCase())}</span>`;
+      userMetaEl.innerHTML = ${escapeHtml(currentUser.email)} <span class="badge">${escapeHtml(currentRole.toUpperCase())}</span>;
       await loadDashboardData();
     })();
   </script>
