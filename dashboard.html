@@ -154,10 +154,11 @@
               <th>ဝယ်ဈေး</th>
               <th>ရောင်းဈေး</th>
               <th>လက်ကျန်</th>
+              <th>ပြင်ရန်</th>
             </tr>
           </thead>
           <tbody id="products-body">
-            <tr><td colspan="6">Loading...</td></tr>
+            <tr><td colspan="7">Loading...</td></tr>
           </tbody>
         </table>
       </div>
@@ -190,7 +191,8 @@
   <script>
     const SUPABASE_URL = 'https://aubwiksmxqqwjbhabgop.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_t2uVkTTlpH7yDpjZzmpM1w__hRudXgl';
-    const GOOGLE_SHEET_WEBAPP_URL ='https://script.google.com/macros/s/AKfycbyjhAfNMMfwpTUgt6N_yGu4vENgC0YGMfeQHamCdv8MnrKvch4KtLmthuaAbzwjRtDR/exec';
+    const GOOGLE_SHEET_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbyjhAfNMMfwpTUgt6N_yGu4vENgC0YGMfeQHamCdv8MnrKvch4KtLmthuaAbzwjRtDR/exec';
+
     const userMetaEl = document.getElementById('user-meta');
     const productsBody = document.getElementById('products-body');
     const salesBody = document.getElementById('sales-body');
@@ -228,7 +230,7 @@
 
     function renderProducts(list) {
       if (!list.length) {
-        productsBody.innerHTML = '<tr><td colspan="6">ပစ္စည်းစာရင်း မရှိသေးပါ။</td></tr>';
+        productsBody.innerHTML = '<tr><td colspan="7">ပစ္စည်းစာရင်း မရှိသေးပါ။</td></tr>';
         return;
       }
       productsBody.innerHTML = list.map(p => `
@@ -239,6 +241,11 @@
           <td>${Number(p.cost_price).toLocaleString()}</td>
           <td>${Number(p.sell_price).toLocaleString()}</td>
           <td><strong>${Number(p.stock_qty)}</strong></td>
+          <td>
+            <button type="button" class="btn btn-light" onclick="openEditStock('${p.id}')" style="padding:4px 10px;">
+              Edit
+            </button>
+          </td>
         </tr>
       `).join('');
     }
@@ -290,6 +297,7 @@
         stockStatus.innerHTML = '<span class="err">Products Error: ' + escapeHtml(pErr.message) + '</span>';
       } else {
         allProducts = prods || [];
+        window.productsCache = allProducts;
         filterAndRender();
         renderSellOptions(allProducts);
         stockStatus.innerHTML = '<span class="ok">Loaded (' + allProducts.length + ' items)</span>';
@@ -312,6 +320,64 @@
         String(p.category || '').toLowerCase().includes(q)
       );
       renderProducts(filtered);
+    }
+
+    async function openEditStock(productId) {
+      if (currentRole.toLowerCase() !== 'owner') {
+        alert('Owner သာ လက်ကျန်ကို တိုက်ရိုက် Edit ပြင်ဆင်နိုင်ပါသည်။');
+        return;
+      }
+
+      const item = allProducts.find(p => String(p.id) === String(productId));
+      if (!item) {
+        alert('ပစ္စည်းရှာမတွေ့ပါ။');
+        return;
+      }
+
+      const inputQty = prompt(
+        `"${item.sku} - ${item.name}" လက်ကျန်အရေအတွက် အသစ်ထည့်ပါ (လက်ရှိ: ${item.stock_qty}):`,
+        item.stock_qty ?? 0
+      );
+      if (inputQty === null) return;
+
+      const newQty = parseInt(inputQty, 10);
+      if (Number.isNaN(newQty) || newQty < 0) {
+        alert('0 သို့မဟုတ် 0 ထက်ကြီးသော ဂဏန်း မှန်ကန်စွာ ထည့်ပါ။');
+        return;
+      }
+
+      const oldQty = Number(item.stock_qty || 0);
+      const diff = newQty - oldQty;
+
+      const { error: updErr } = await sb
+        .from('products')
+        .update({ stock_qty: newQty, updated_at: new Date().toISOString() })
+        .eq('id', item.id);
+
+      if (updErr) {
+        alert('Stock Update Error: ' + updErr.message);
+        return;
+      }
+
+      if (diff !== 0 && currentUser) {
+        await sb.from('stock_movements').insert({
+          product_id: item.id,
+          sku: item.sku,
+          product_name: item.name,
+          movement_type: 'ADJUST',
+          qty_change: diff,
+          note: `Owner edit (${oldQty} -> ${newQty})`,
+          created_by: currentUser.id,
+          created_by_email: currentUser.email
+        });
+      }
+
+      await loadDashboardData();
+      await sendToGoogleSheet({
+        action: 'SYNC_INVENTORY',
+        items: allProducts
+      });
+      alert('လက်ကျန်အရေအတွက် ပြင်ဆင်ပြီးပါပြီ။');
     }
 
     addForm.addEventListener('submit', async (e) => {
